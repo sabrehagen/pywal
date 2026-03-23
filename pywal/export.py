@@ -253,6 +253,12 @@ def template(colors, input_file, output_file=None):
 
     util.save_file("".join(template_string), output_file)
 
+    # Copy executable permissions from template to output file
+    template_mode = os.stat(input_file).st_mode
+    if template_mode & 0o111:
+        output_mode = os.stat(output_file).st_mode
+        os.chmod(output_file, output_mode | (template_mode & 0o111))
+
 
 def flatten_colors(colors):
     """Prepare colors to be exported.
