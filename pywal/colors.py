@@ -65,6 +65,74 @@ def colors_to_dict(colors, img):
     }
 
 
+# Standard ANSI hue centers in [0.0, 1.0] for color1..color6
+ANSI_HUES = {
+    1: 0.0,        # Red     (0°)
+    2: 2.0 / 6.0,  # Green   (120°)
+    3: 1.0 / 6.0,  # Yellow  (60°)
+    4: 4.0 / 6.0,  # Blue    (240°)
+    5: 5.0 / 6.0,  # Magenta (300°)
+    6: 3.0 / 6.0,  # Cyan    (180°)
+}
+
+
+def detect_ansi_slot(hue):
+    """Return the ANSI slot (1..6) whose canonical hue is closest to `hue`."""
+    def circular_dist(h1, h2):
+        d = abs(h1 - h2) % 1.0
+        return min(d, 1.0 - d)
+
+    return min(ANSI_HUES, key=lambda slot: circular_dist(hue, ANSI_HUES[slot]))
+
+
+def get_seed_color(colors, mode="accent"):
+    """Select or compute the seed hex color from colors[1..6]."""
+    if mode == "accent":
+        return colors[4]
+    if mode == "alternate":
+        return colors[2]
+
+    shades = colors[1:7]
+    rgbs = [util.hex_to_rgb(c) for c in shades]
+    if mode == "average":
+        avg = tuple(int(sum(ch[i] for ch in rgbs) / 6) for i in range(3))
+        return util.rgb_to_hex(avg)
+
+    if mode == "mean":
+        # Circular mean on hue + arithmetic mean on S and V
+        import math
+        hsvs = [util.hex_to_hsv(c) for c in shades]
+        sin_sum = sum(math.sin(h * 2 * math.pi) for h, _, _ in hsvs)
+        cos_sum = sum(math.cos(h * 2 * math.pi) for h, _, _ in hsvs)
+        mean_h = (math.atan2(sin_sum, cos_sum) / (2 * math.pi)) % 1.0
+        mean_s = sum(s for _, s, _ in hsvs) / 6.0
+        mean_v = sum(v for _, _, v in hsvs) / 6.0
+        return util.hsv_to_hex(mean_h, mean_s, mean_v)
+
+    if mode == "median":
+        sorted_shades = sorted(shades, key=util.rgb_to_yiq)
+        return sorted_shades[len(sorted_shades) // 2]
+
+    # fallback seed to accent if somehow mode was not one of the above
+    return colors[4]
+
+
+def semantize_palette(colors, mode="accent"):
+    """Replace colors[1..6] (and duplicate to 9..14) via geometric hue rotation."""
+    seed_hex = get_seed_color(colors, mode)
+    h, s, v = util.hex_to_hsv(seed_hex)
+    base_slot = detect_ansi_slot(h)
+    hue_offset = h - ANSI_HUES[base_slot]
+
+    for slot, target_base_hue in ANSI_HUES.items():
+        shifted_h = (target_base_hue + hue_offset) % 1.0
+        new_hex = util.hsv_to_hex(shifted_h, s, v)
+        colors[slot] = new_hex
+        colors[slot + 8] = new_hex
+
+    return colors
+
+
 def get_color_names_list(colors_dict):
     ret_list = []
     # detect dict type
@@ -210,12 +278,15 @@ def shade_16(colors, light, cols16):
 def generic_adjust(colors, light, **kwargs):
     """Generic color adjustment for themers.
     :keyword-args:
-    -    c16 - [ "lighten" | "darken" ]
+    -    c16 - [ "lighten" | "darken" | "dual" |
+                 "foxify-lighten" | "foxify-darken" | "foxify-dual" ]
+    -    semantize - [ "accent" | "alternate" | "average" | "mean" | "median" ]
     """
-    if "c16" in kwargs:
-        cols16 = kwargs["c16"]
-    else:
-        cols16 = False
+    cols16 = kwargs.get("c16", False)
+    semantize = kwargs.get("semantize", False)
+
+    if semantize:
+        colors = semantize_palette(colors, semantize)
 
     if light:
         for color in colors:
@@ -402,84 +473,33 @@ def binary_luminance_adjust(
 def cache_fname(img, backend, light, cache_dir, sat="", **kwargs):
     """Create the cache file name.
     :keyword-args:
-    -    c16: use 16 colors through specified method - [ "lighten" | "darken" ]
+    -    c16: use 16 colors through specified method
+    -    semantize: modify palette to have semantic meaning
     -    cst: palette contrast ratio - float
     """
     color_type = "light" if light else "dark"
-    if "c16" in kwargs:
-        cols16 = kwargs["c16"]
-    else:
-        cols16 = False
-    if "cst" in kwargs:
-        contrast = kwargs["cst"]
-    else:
-        contrast = False
+    cols16 = kwargs.get("c16", False)
+    contrast = kwargs.get("cst", False)
+    semantize = kwargs.get("semantize", False)
     color_num = "16" if cols16 else "9"
     file_name = re.sub("[/|\\|.]", "_", img)
     file_size = os.path.getsize(img)
 
-    if cols16 and contrast:
-        file_parts = [
-            file_name,
-            color_num,
-            cols16,
-            color_type,
-            backend,
-            sat,
-            contrast,
-            file_size,
-            __cache_version__,
-        ]
-        return [
-            cache_dir,
-            "schemes",
-            "%s_%s_%s_%s_%s_%s_%s_%s_%s.json" % (*file_parts,),
-        ]
-    if cols16 and (not contrast):
-        file_parts = [
-            file_name,
-            color_num,
-            cols16,
-            color_type,
-            backend,
-            sat,
-            file_size,
-            __cache_version__,
-        ]
-        return [
-            cache_dir,
-            "schemes",
-            "%s_%s_%s_%s_%s_%s_%s_%s.json" % (*file_parts,),
-        ]
-    if (not cols16) and contrast:
-        file_parts = [
-            file_name,
-            color_type,
-            backend,
-            sat,
-            contrast,
-            file_size,
-            __cache_version__,
-        ]
-        return [
-            cache_dir,
-            "schemes",
-            "%s_%s_%s_%s_%s_%s_%s.json" % (*file_parts,),
-        ]
-    else:
-        file_parts = [
-            file_name,
-            color_type,
-            backend,
-            sat,
-            file_size,
-            __cache_version__,
-        ]
-        return [
-            cache_dir,
-            "schemes",
-            "%s_%s_%s_%s_%s_%s.json" % (*file_parts,),
-        ]
+    file_parts = [file_name]
+    if cols16:
+        file_parts.extend([color_num, cols16])
+    if semantize:
+        file_parts.extend(["semantize", semantize])
+    file_parts.extend([color_type, backend, sat])
+    if contrast:
+        file_parts.append(contrast)
+    file_parts.extend([file_size, __cache_version__])
+
+    return [
+        cache_dir,
+        "schemes",
+        "%s.json" % "_".join(str(part) for part in file_parts),
+    ]
 
 
 def get_backend(backend):
@@ -516,29 +536,22 @@ def get(
 ):
     """Generate a palette.
     :keyword-args:
-    -    c16: use 16 colors through specified method - [ "lighten" | "darken" ]
+    -    c16: use 16 colors through specified method
+    -    semantize: modify palette to have semantic meaning
     -    cst: apply contrast ratio to palette        - float
     """
-    if "c16" in kwargs:
-        cols16 = kwargs["c16"]
-    else:
-        cols16 = False
-    if "cst" in kwargs:
-        contrast = kwargs["cst"]
-    else:
-        contrast = ""
+    cols16 = kwargs.get("c16", False)
+    contrast = kwargs.get("cst", "")
+    semantize = kwargs.get("semantize", False)
 
     # home_dylan_img_jpg_backend_1.2.2.json
-    if not contrast or contrast == "":
-        cache_name = cache_fname(
-            img, backend, light, cache_dir, sat,
-            c16=cols16
-        )
-    else:
-        cache_name = cache_fname(
-            img, backend, light, cache_dir, sat,
-            c16=cols16, cst=float(contrast)
-        )
+    cache_kwargs = {"c16": cols16, "semantize": semantize}
+    if contrast and contrast != "":
+        cache_kwargs["cst"] = float(contrast)
+
+    cache_name = cache_fname(
+        img, backend, light, cache_dir, sat, **cache_kwargs
+    )
 
     cache_file = os.path.join(*cache_name)
 
@@ -563,7 +576,7 @@ def get(
 
         logging.info("Using %s backend.", backend)
         backend = sys.modules["pywal.backends.%s" % backend]
-        colors = getattr(backend, "get")(img, light, c16=cols16)
+        colors = getattr(backend, "get")(img, light, **kwargs)
 
         # Post-processing steps from command-line arguments
         colors = saturate_colors(colors, sat)

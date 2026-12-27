@@ -53,7 +53,7 @@ def get_args():
     description = "wal - Generate colorschemes on the fly"
     config_notes = '''
         configuration:
-        pywal16 supports the usage of the following env vars for configuration
+        wal supports the usage of the following env vars for configuration
 
         env vars:
           XDG_CONFIG_HOME       parent directory to the user wal/templates dir.
@@ -120,6 +120,19 @@ def get_args():
         help="When pywal is given a directory as input and this "
         "flag is used: Go through the images in order "
         "instead of shuffled.",
+    )
+
+    arg.add_argument(
+        "--semantize",
+        metavar="method",
+        required=False,
+        nargs="?",
+        default=False,
+        const="accent",
+        choices=["accent", "alternate", "average", "mean", "median"],
+        help="Semantize ANSI colors from a seed color: "
+             '"accent", "alternate", "average", "mean", or "median" '
+             "default: accent",
     )
 
     arg.add_argument(
@@ -319,10 +332,16 @@ def parse_args(parser):
             sat=args.saturate,
             c16=args.cols16,
             cst=args.contrast,
+            semantize=args.semantize,
         )
 
     if args.theme:
-        colors_plain = theme.file(args.theme, args.l, c16=args.cols16)
+        colors_plain = theme.file(
+            args.theme,
+            args.l,
+            c16=args.cols16,
+            semantize=args.semantize
+        )
         if args.i:
             colors_plain["wallpaper"] = args.i
 
@@ -338,6 +357,7 @@ def parse_args(parser):
             sat=args.saturate,
             c16=args.cols16,
             cst=args.contrast,
+            semantize=args.semantize,
         )
 
     if args.b:

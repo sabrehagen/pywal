@@ -20,7 +20,7 @@ if is_win:
     install_requires += ["colorama"]
 
 setuptools.setup(
-    name="pywal16",
+    name="pywal",
     version=VERSION,
     author="Dylan Araps",
     author_email="dylan.araps@gmail.com",
@@ -58,12 +58,16 @@ setuptools.setup(
         "modern_colorthief": [
             "modern_colorthief",
         ],
+        "semantic": [
+            "wal-semantic",
+        ],
         "all": [
             "colorthief",
             "colorz",
             "fast-colorthief",
             "haishoku",
             "modern_colorthief",
+            "wal-semantic",
         ],  # convience, all of the above
     },
     include_package_data=True,

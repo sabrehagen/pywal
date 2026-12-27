@@ -302,6 +302,18 @@ def rgb_to_hex(color):
     return "#%02x%02x%02x" % (*color,)
 
 
+def hex_to_hsv(color):
+    """Convert a hex color to an (h, s, v) tuple in [0.0, 1.0]."""
+    r, g, b = [x / 255.0 for x in hex_to_rgb(color)]
+    return colorsys.rgb_to_hsv(r, g, b)
+
+
+def hsv_to_hex(h, s, v):
+    """Convert (h, s, v) floats in [0.0, 1.0] to a hex color."""
+    r, g, b = colorsys.hsv_to_rgb(h % 1.0, s, v)
+    return rgb_to_hex((int(round(r * 255)), int(round(g * 255)), int(round(b * 255))))
+
+
 def darken_color(color, amount):
     """Darken a hex color."""
     color = [int(col * (1 - amount)) for col in hex_to_rgb(color)]

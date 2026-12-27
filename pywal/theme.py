@@ -133,10 +133,8 @@ def get_random_theme_user():
 
 def file(input_file, light=False, **kwargs):
     """Import colorscheme from json file."""
-    if "c16" in kwargs:
-        cols16 = kwargs["c16"]
-    else:
-        cols16 = False
+    cols16 = kwargs.get("c16", False)
+    semantize = kwargs.get("semantize", False)
 
     util.create_dir(os.path.join(CONF_DIR, "colorschemes/light/"))
     util.create_dir(os.path.join(CONF_DIR, "colorschemes/dark/"))
@@ -173,6 +171,12 @@ def file(input_file, light=False, **kwargs):
             os.path.join(CACHE_DIR, "last_used_theme"),
         )
         r_theme = parse(theme_file)
+        if semantize:
+            logging.info("Semantizing theme colors using %s.", semantize)
+            col_list = [r_theme["colors"][f"color{i}"] for i in range(16)]
+            col_list = colors.semantize_palette(col_list, semantize)
+            for i in range(16):
+                r_theme["colors"][f"color{i}"] = col_list[i]
         if cols16:
             if r_theme["colors"]["color1"] == r_theme["colors"]["color9"]:
                 logging.info("requested theme uses 9 shades, converting to 16")
