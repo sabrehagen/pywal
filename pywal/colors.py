@@ -117,8 +117,43 @@ def get_seed_color(colors, mode="accent"):
     return colors[4]
 
 
+def reorder_palette(colors):
+    """Best-effort reorder of colors[1..6] (and 9..14)
+    to their closest ANSI hue slots."""
+    shades = colors[1:7]
+    hues = [util.hex_to_hsv(c)[0] for c in shades]
+
+    def circular_dist(h1, h2):
+        d = abs(h1 - h2) % 1.0
+        return min(d, 1.0 - d)
+
+    pairs = sorted(
+        (circular_dist(hues[i], target_h), i, slot)
+        for slot, target_h in ANSI_HUES.items()
+        for i in range(6)
+    )
+
+    assigned_slots = set()
+    used_indices = set()
+    for _, idx, slot in pairs:
+        if slot not in assigned_slots and idx not in used_indices:
+            assigned_slots.add(slot)
+            used_indices.add(idx)
+            colors[slot] = shades[idx]
+            colors[slot + 8] = shades[idx]
+            if len(assigned_slots) == 6:
+                break
+
+    return colors
+
+
 def semantize_palette(colors, mode="accent"):
-    """Replace colors[1..6] (and duplicate to 9..14) via geometric hue rotation."""
+    """Replace colors[1..6] (and duplicate to 9..14)
+    via geometric hue rotation."""
+    logging.info("semantizing palette with %s method.", mode)
+    if mode == "reorder":
+        return reorder_palette(colors)
+
     seed_hex = get_seed_color(colors, mode)
     h, s, v = util.hex_to_hsv(seed_hex)
     base_slot = detect_ansi_slot(h)
@@ -280,7 +315,8 @@ def generic_adjust(colors, light, **kwargs):
     :keyword-args:
     -    c16 - [ "lighten" | "darken" | "dual" |
                  "foxify-lighten" | "foxify-darken" | "foxify-dual" ]
-    -    semantize - [ "accent" | "alternate" | "average" | "mean" | "median" ]
+    -    semantize - [ "accent" | "alternate" | "average" | "mean"
+                      | "median" | "reorder" ]
     """
     cols16 = kwargs.get("c16", False)
     semantize = kwargs.get("semantize", False)
@@ -512,16 +548,18 @@ def get_backend(backend):
     return backend
 
 
-def palette():
-    """Generate a palette from the colors."""
+def palette(colors=None):
+    """Show the current terminal palette or a proposed color palette."""
     for i in range(0, 16):
         if i % 8 == 0:
             print()
 
-        if i > 7:
-            i = "8;5;%s" % i
+        if colors is None:
+            code = "4%s" % (i if i <= 7 else "8;5;%s" % i)
+        else:
+            code = "48;2;%s;%s;%s" % util.hex_to_rgb(colors[f"color{i}"])
 
-        print("\033[4%sm%s\033[0m" % (i, " " * (80 // 20)), end="")
+        print("\033[%sm%s\033[0m" % (code, " " * (80 // 20)), end="")
 
     print("\n")
 
@@ -532,6 +570,8 @@ def get(
     backend="wal",
     cache_dir=CACHE_DIR,
     sat="",
+    *,
+    save_last_used=True,
     **kwargs,
 ):
     """Generate a palette.
@@ -559,7 +599,7 @@ def get(
     if os.path.isfile(cache_file) and theme.parse(cache_file)[
         "checksum"
     ] == util.get_img_checksum(img):
-        colors = theme.file(cache_file)
+        colors = theme.file(cache_file, save_last_used=save_last_used)
         logging.info("Found cached colorscheme.")
 
     else:
